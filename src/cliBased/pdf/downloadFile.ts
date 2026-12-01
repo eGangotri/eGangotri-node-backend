@@ -11,6 +11,8 @@ import { updateEntryForGDriveUploadHistory, _updateEmbeddedFileByFileName } from
 import { DownloadHistoryStatus } from '../../utils/constants';
 import { limitCountAndSanitizeFileNameWithoutExt } from '../../services/fileUtilsService';
 import { updateArchiveDownloadItemStatus } from '../../services/ArchiveDownloadMonitorService';
+import { SHORTCUT_MIME_TYPE } from '../googleapi/_utils/constants';
+import { resolveGoogleDriveShortcut } from '../googleapi/_utils/GoogleDriveUtil';
 
 const drive = getGoogleDriveInstance();
 const MAX_FILENAME_LENGTH = 220;
@@ -165,9 +167,20 @@ export const downloadGDriveFileUsingGDriveApi = async (
 
     try {
         return await pRetry(async () => {
-            const fileMetadata = await drive.files.get({ fileId, fields: 'name,mimeType' });
-            const mimeType = fileMetadata.data.mimeType;
-            fileName = fileName || fileMetadata.data.name;
+            const fileMetadata = await drive.files.get({ fileId, fields: 'name,mimeType,shortcutDetails(targetId,targetMimeType)', supportsAllDrives: true });
+            let effectiveFileId = fileId;
+            let mimeType = fileMetadata.data.mimeType;
+            let resolvedName = fileMetadata.data.name;
+            if (mimeType === SHORTCUT_MIME_TYPE) {
+                const resolved = await resolveGoogleDriveShortcut(fileMetadata.data, drive);
+                if (resolved?.id) {
+                    console.log(`downloadGDriveFileUsingGDriveApi: resolved shortcut ${fileId} to ${resolved.id} (${resolved.name})`);
+                    effectiveFileId = resolved.id;
+                    mimeType = resolved.mimeType || mimeType;
+                    resolvedName = resolved.name || resolvedName;
+                }
+            }
+            fileName = fileName || resolvedName;
             if (fileName.length > MAX_FILENAME_LENGTH) {
                 console.log(`fileName length is ${fileName.length}, and now will be reduced to ${MAX_FILENAME_LENGTH}.`);
                 fileName = limitCountAndSanitizeFileNameWithoutExt(fileName, MAX_FILENAME_LENGTH);
@@ -195,9 +208,9 @@ export const downloadGDriveFileUsingGDriveApi = async (
             let response;
 
             if (exportMimeType) {
-                response = await drive.files.export({ fileId, mimeType: exportMimeType }, { responseType: 'stream' });
+                response = await drive.files.export({ fileId: effectiveFileId, mimeType: exportMimeType }, { responseType: 'stream' });
             } else if (!mimeType.startsWith('application/vnd.google-apps.')) {
-                response = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'stream' });
+                response = await drive.files.get({ fileId: effectiveFileId, alt: 'media' }, { responseType: 'stream' });
             } else {
                 throw new Error(`Unsupported Google-native MIME type: ${mimeType}`);
             }

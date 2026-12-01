@@ -1,11 +1,12 @@
+import * as path from 'path';
 import { drive_v3 } from 'googleapis';
 import { ExcelWriteResult, jsonDataToXslx, jsonDataToXslxFileRenamerV2 } from '../../excel/ExcelUtils';
 import pLimit from 'p-limit';
 import { PDFDocument } from 'pdf-lib';
 import { sizeInfo } from '../../../mirror/FrontEndBackendCommonCode';
-import { FOLDER_MIME_TYPE, PDF_TYPE } from '../_utils/constants';
+import { FOLDER_MIME_TYPE, PDF_MIME_TYPE, PDF_TYPE, SHORTCUT_MIME_TYPE, ZIP_MIME_TYPE, ZIP_TYPE } from '../_utils/constants';
 import { GoogleApiData } from '../types';
-import { createFileNameWithPathForExport, getFolderPathRelativeToRootFolder } from '../_utils/GoogleDriveUtil';
+import { createFileNameWithPathForExport, getFolderPathRelativeToRootFolder, resolveGoogleDriveShortcut } from '../_utils/GoogleDriveUtil';
 import * as _ from 'lodash';
 import { ellipsis } from '../../../mirror/utils';
 import * as FileUtils from '../../../utils/FileUtils';
@@ -31,7 +32,7 @@ export async function listFolderContentsAsArrayOfData(itemId: string,
     }
     const fileMetadata = await drive.files.get({
         fileId: itemId,
-        fields: 'mimeType,name',
+        fields: 'mimeType,name,shortcutDetails(targetId,targetMimeType)',
         supportsAllDrives: true
     });
 
@@ -39,23 +40,34 @@ export async function listFolderContentsAsArrayOfData(itemId: string,
     const googleDriveFileData: Array<GoogleApiData> = [];
     let idFolderNameMap = new Map<string, string>();
 
-    if (fileMetadata.data?.mimeType === FOLDER_MIME_TYPE) {
+    let effectiveItemId = itemId;
+    let fileData: drive_v3.Schema$File | undefined = fileMetadata.data;
+    if (fileData?.mimeType === SHORTCUT_MIME_TYPE) {
+        const resolved = await resolveGoogleDriveShortcut(fileData, drive);
+        if (resolved?.id) {
+            console.log(`listFolderContentsAsArrayOfData: resolved shortcut ${itemId} to ${resolved.id} (${resolved.name})`);
+            effectiveItemId = resolved.id;
+            fileData = resolved;
+        }
+    }
+
+    if (fileData?.mimeType === FOLDER_MIME_TYPE) {
         // Handle folder case
-        const rootFolderName = fileMetadata.data.name || "";
+        const rootFolderName = fileData.name || "";
         const _umbrellaFolder = umbrellaFolder?.length > 0 ? umbrellaFolder : rootFolderName;
 
         console.log(`drive api folder metadata extraction process initiated: \
         Umbrella Folder (${_umbrellaFolder}) 
-        Folder Id ${itemId} 
+        Folder Id ${effectiveItemId} 
         rootFolderName ${rootFolderName}.\n`);
 
-        await listFolderContents(itemId, drive, umbrellaFolder,
+        await listFolderContents(effectiveItemId, drive, umbrellaFolder,
             googleDriveFileData, idFolderNameMap, rootFolderName,
             ignoreFolder, fileType, rowCounterController);
     } else {
         // Handle single file case
         const file = await drive.files.get({
-            fileId: itemId,
+            fileId: effectiveItemId,
             fields: 'id, name, mimeType, size, parents, webViewLink, thumbnailLink, createdTime',
             supportsAllDrives: true
         });
@@ -179,7 +191,19 @@ export async function listFolderContents(folderId: string,
     if (!idFolderNameMap.has(folderId)) {
         const folderPath = await getFolderPathRelativeToRootFolder(folderId, drive)
         var index = folderPath.indexOf(rootFolderName);
-        const _trimmed = folderPath.slice(index);
+        let _trimmed = folderPath.slice(index);
+        if (index < 0) {
+            // Folder is outside the scanned root tree (e.g. reached via a shortcut);
+            // derive its path from the parent's already-known path + this folder's name
+            const parentMeta = await drive.files.get({
+                fileId: folderId,
+                fields: 'name,parents',
+                supportsAllDrives: true
+            });
+            const parentId = parentMeta?.data?.parents?.[0];
+            const parentPath = parentId ? idFolderNameMap.get(parentId) : undefined;
+            _trimmed = parentPath ? path.join(parentPath, parentMeta?.data?.name || '') : folderPath;
+        }
         idFolderNameMap.set(folderId, _trimmed)
     }
 
@@ -194,7 +218,7 @@ export async function listFolderContents(folderId: string,
             //: GaxiosResponse<drive_v3.Schema$FileList> 
             const response = await drive.files.list({
                 q: _query,
-                fields: 'nextPageToken, files(id, name, mimeType,size,parents,webViewLink,thumbnailLink,createdTime)',
+                fields: 'nextPageToken, files(id, name, mimeType,size,parents,webViewLink,thumbnailLink,createdTime,shortcutDetails(targetId,targetMimeType))',
                 pageSize: 1000, // Increase the page size to retrieve more files if necessary
                 pageToken: pageToken,
                 includeItemsFromAllDrives: true,
@@ -211,6 +235,12 @@ export async function listFolderContents(folderId: string,
         if (files && files.length) {
             for (const file of files) {
                 try {
+                    if (file.mimeType === SHORTCUT_MIME_TYPE) {
+                        await processShortcutItem(file, folderId, drive, umbrellaFolder,
+                            googleDriveFileData, idFolderNameMap, rootFolderName,
+                            ignoreFolder, fileType, rowCounterController);
+                        continue;
+                    }
                     addFileMetadataToArray(file, folderId, googleDriveFileData, idFolderNameMap, rowCounterController);
                     if (file.mimeType === FOLDER_MIME_TYPE) {
                         await listFolderContents(file?.id || '', drive,
@@ -237,6 +267,56 @@ export async function listFolderContents(folderId: string,
         }
     }
 }
+
+const shortcutTargetMatchesFileType = (target: drive_v3.Schema$File, fileType: string): boolean => {
+    const pdfOnly = fileType === PDF_TYPE;
+    const zipOnly = fileType === ZIP_TYPE;
+    if (!pdfOnly && !zipOnly) return true;
+    const mimeType = target.mimeType || '';
+    const name = (target.name || '').toLowerCase();
+    if (pdfOnly) return mimeType === PDF_MIME_TYPE;
+    return mimeType === ZIP_MIME_TYPE || name.includes('.zip') || name.includes('.rar');
+};
+
+const processShortcutItem = async (
+    shortcut: drive_v3.Schema$File,
+    parentFolderId: string,
+    drive: drive_v3.Drive,
+    umbrellaFolder: string,
+    googleDriveFileData: GoogleApiData[],
+    idFolderNameMap: Map<string, string>,
+    rootFolderName: string,
+    ignoreFolder: string,
+    fileType: string,
+    rowCounterController: string
+) => {
+    const target = await resolveGoogleDriveShortcut(shortcut, drive);
+    if (!target?.id) {
+        console.log(`processShortcutItem: could not resolve shortcut ${shortcut.name} (${shortcut.id})`);
+        return;
+    }
+    console.log(`processShortcutItem: shortcut ${shortcut.name} resolved to ${target.name} (${target.id})`);
+
+    if (target.mimeType === FOLDER_MIME_TYPE) {
+        // Mount the target folder at the shortcut's location in the virtual tree
+        const parentPath = idFolderNameMap.get(parentFolderId) || rootFolderName;
+        const virtualPath = path.join(parentPath, shortcut.name || target.name || '');
+        if (!idFolderNameMap.has(target.id)) {
+            idFolderNameMap.set(target.id, virtualPath);
+        }
+        await listFolderContents(target.id, drive, umbrellaFolder,
+            googleDriveFileData, idFolderNameMap, rootFolderName,
+            ignoreFolder, fileType, rowCounterController);
+        return;
+    }
+
+    if (!shortcutTargetMatchesFileType(target, fileType)) {
+        console.log(`processShortcutItem: skipping ${target.name} - does not match fileType ${fileType}`);
+        return;
+    }
+
+    addFileMetadataToArray(target, parentFolderId, googleDriveFileData, idFolderNameMap, rowCounterController);
+};
 
 export const addFileMetadataToArray = (file: drive_v3.Schema$File,
     folderId: string,

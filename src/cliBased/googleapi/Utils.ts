@@ -1,5 +1,5 @@
 import { GDRIVE_DEFAULT_IGNORE_FOLDER } from "../../services/GDriveService";
-import { ALL_TYPE, FOLDER_MIME_TYPE, PDF_MIME_TYPE, PDF_TYPE, ZIP_MIME_TYPE, ZIP_TYPE } from "./_utils/constants";
+import { ALL_TYPE, FOLDER_MIME_TYPE, PDF_MIME_TYPE, PDF_TYPE, SHORTCUT_MIME_TYPE, ZIP_MIME_TYPE, ZIP_TYPE } from "./_utils/constants";
 
 const { google } = require('googleapis');
 
@@ -29,8 +29,8 @@ export const constructGoogleApiQuery = (folderId: string, ignoreFolder: string, 
             })`
     }
 
-    const pdfOnlyFrag = `(mimeType='${PDF_MIME_TYPE}' or mimeType='${FOLDER_MIME_TYPE}')`
-    const zipOnlyFrag = `((mimeType='${ZIP_MIME_TYPE}' or name contains '.zip' or name contains '.rar') or mimeType='${FOLDER_MIME_TYPE}')`
+    const pdfOnlyFrag = `(mimeType='${PDF_MIME_TYPE}' or mimeType='${FOLDER_MIME_TYPE}' or mimeType='${SHORTCUT_MIME_TYPE}')`
+    const zipOnlyFrag = `((mimeType='${ZIP_MIME_TYPE}' or name contains '.zip' or name contains '.rar' or mimeType='${SHORTCUT_MIME_TYPE}') or mimeType='${FOLDER_MIME_TYPE}')`
     const combinedCondition = (pdfOnly || zipOnly) ?
         ` and ${pdfOnly ? pdfOnlyFrag : zipOnlyFrag}`
         : ` and (mimeType!='' or  mimeType='${FOLDER_MIME_TYPE}')`;

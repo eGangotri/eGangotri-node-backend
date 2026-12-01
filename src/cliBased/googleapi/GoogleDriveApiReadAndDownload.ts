@@ -10,7 +10,8 @@ import { getAllPdfsInFolders, getDirectoriesWithFullPath } from '../../imgToPdf/
 import { addHeaderAndFooterToPDF } from '../../pdfHeaderFooter';
 import { isValidPath, getPathOrSrcRootForProfile } from "../../utils/FileUtils";
 import { extractGoogleDriveId } from '../../mirror/GoogleDriveUtilsCommonCode';
-import { PDF_TYPE, FOLDER_MIME_TYPE } from './_utils/constants';
+import { PDF_TYPE, FOLDER_MIME_TYPE, SHORTCUT_MIME_TYPE } from './_utils/constants';
+import { resolveGoogleDriveShortcut } from './_utils/GoogleDriveUtil';
 import { DownloadHistoryStatus } from '../../utils/constants';
 import { checkFolderExistsAsynchronous, createFolderIfNotExistsAsync } from '../../utils/FileUtils';
 import { getFolderNameFromGDrive } from './GoogleDriveApiReadAndExport';
@@ -28,7 +29,7 @@ async function dwnldAllFilesFromGDrive(driveLinkOrFolderID: string,
   fileType = PDF_TYPE,
   gDriveDownloadTaskId: string,
   runId = "") {
-  const fileId = extractGoogleDriveId(driveLinkOrFolderID)
+  let fileId = extractGoogleDriveId(driveLinkOrFolderID)
   console.log(`fileId: ${fileId}`)
 
   if (!fileId) {
@@ -42,10 +43,20 @@ async function dwnldAllFilesFromGDrive(driveLinkOrFolderID: string,
 
   // First check if it's a file
   try {
-    const file = await drive.files.get({
+    let file = await drive.files.get({
       fileId: fileId,
-      fields: 'id, name, mimeType, size, parents, webViewLink'
+      fields: 'id, name, mimeType, size, parents, webViewLink, shortcutDetails(targetId,targetMimeType)',
+      supportsAllDrives: true
     });
+
+    if (file.data?.mimeType === SHORTCUT_MIME_TYPE) {
+      const resolved = await resolveGoogleDriveShortcut(file.data, drive);
+      if (resolved?.id) {
+        console.log(`dwnldAllFilesFromGDrive: resolved shortcut ${fileId} to ${resolved.id} (${resolved.name})`);
+        fileId = resolved.id;
+        file = { data: resolved } as any;
+      }
+    }
 
     if (file.data && file.data.mimeType !== FOLDER_MIME_TYPE) {
       // It's a single file, process it directly

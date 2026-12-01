@@ -3,7 +3,7 @@ import moment from 'moment';
 import { DD_MM_YYYY_HH_MMFORMAT } from '../../../utils/utils';
 import * as path from "path";
 import { createFolderIfNotExistsAsync } from '../../../utils/FileUtils';
-import { FOLDER_MIME_TYPE } from './constants';
+import { FOLDER_MIME_TYPE, SHORTCUT_MIME_TYPE } from './constants';
 import { extractGoogleDriveId } from '../../../mirror/GoogleDriveUtilsCommonCode';
 
 export async function createFileNameWithPathForExport(folderId: string,
@@ -26,10 +26,56 @@ export const getDriveFileDetails = async (folderId: string, drive: drive_v3.Driv
     return res;
 }
 
+const SHORTCUT_MAX_DEPTH = 5;
+
+/**
+ * Follows a Google Drive shortcut chain (shortcutDetails.targetId) and returns
+ * metadata for the final non-shortcut file/folder.
+ * Returns the input file as-is if it is not a shortcut.
+ * Returns null if the shortcut cannot be resolved.
+ */
+export const resolveGoogleDriveShortcut = async (
+    file: drive_v3.Schema$File | any,
+    drive: drive_v3.Drive
+): Promise<drive_v3.Schema$File | null> => {
+    let current: any = file;
+    for (let depth = 0; depth < SHORTCUT_MAX_DEPTH; depth++) {
+        if (!current?.id) return null;
+        if (current.mimeType !== SHORTCUT_MIME_TYPE) return current;
+
+        let targetId = current.shortcutDetails?.targetId;
+        if (!targetId) {
+            const det = await drive.files.get({
+                fileId: current.id,
+                fields: 'shortcutDetails(targetId,targetMimeType)',
+                supportsAllDrives: true
+            });
+            targetId = det?.data?.shortcutDetails?.targetId;
+        }
+        if (!targetId) {
+            console.log(`resolveGoogleDriveShortcut: no targetId for shortcut ${current.id}`);
+            return null;
+        }
+
+        const meta = await drive.files.get({
+            fileId: targetId,
+            fields: 'id, name, mimeType, size, parents, webViewLink, thumbnailLink, createdTime, shortcutDetails(targetId,targetMimeType)',
+            supportsAllDrives: true
+        });
+        current = meta?.data;
+        if (!current) return null;
+    }
+    return current?.mimeType === SHORTCUT_MIME_TYPE ? null : current;
+};
+
 export const getFolderName = async (folderId: string, drive: drive_v3.Drive) => {
     const res = await getDriveFileDetails(folderId, drive)
         .catch((err) => console.log(err.errors));
     if (!res) return "";
+    if (res.data?.mimeType === SHORTCUT_MIME_TYPE) {
+        const resolved = await resolveGoogleDriveShortcut(res.data, drive);
+        return resolved?.name || res.data.name || "";
+    }
     const folderName = res.data.name;
     return folderName;
 }

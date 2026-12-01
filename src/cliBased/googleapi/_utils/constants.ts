@@ -1,6 +1,7 @@
 export const SHEET_NAME = "Sheet 1";
 
 export const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
+export const SHORTCUT_MIME_TYPE = 'application/vnd.google-apps.shortcut';
 export const PDF_MIME_TYPE = 'application/pdf';
 export const JPEG_MIME_TYPE = 'image/jpeg';
 export const JPG_MIME_TYPE = 'image/jpg';
