@@ -2,6 +2,7 @@ import * as path from 'path';
 import { timeInfo } from '../mirror/FrontEndBackendCommonCode';
 import { PDF_TYPE, ZIP_TYPE } from '../cliBased/googleapi/_utils/constants';
 import { getGDriveContentsAsJson } from '../cliBased/googleapi/GoogleDriveApiReadAndExport';
+import { folderPathContainsFolderInfix } from '../cliBased/googleapi/_utils/GoogleDriveUtil';
 import { GoogleApiData, GoogleApiDataWithLocalData } from '../cliBased/googleapi/types';
 import { getAllFileStats, getSingleFileStats } from '../utils/FileStatsUtils';
 import { PDF_EXT, ZIP_TYPE_EXT } from '../imgToPdf/utils/constants';
@@ -13,7 +14,7 @@ export const GDRIVE_DEFAULT_IGNORE_FOLDER = "proc";
 
 export const verifyGDriveLocalIntegirtyPerLink = async (gDriveLink: string,
     folderWithRoot: string, ignoreFolder: string, fileType: string,
-    sizeOnly: boolean) => {
+    folderInfix: string = "", sizeOnly: boolean = false) => {
     const _folderWithRoot = path.normalize(folderWithRoot);
     console.log(`Directory: ${_folderWithRoot}`);
     console.log(`Is absolute path ${_folderWithRoot}: ${path.isAbsolute(_folderWithRoot)}`);
@@ -21,7 +22,7 @@ export const verifyGDriveLocalIntegirtyPerLink = async (gDriveLink: string,
     console.log(`File extensions to look for: ${fileType === PDF_TYPE ? [PDF_EXT] : (fileType === ZIP_TYPE ? ZIP_TYPE_EXT : [])}`);
     console.log(`Ignore folder: ${ignoreFolder}`);
 
-    const gDriveStats: GoogleApiDataWithLocalData[] = await getGDriveContentsAsJson(gDriveLink, "", ignoreFolder, fileType, randomUUID());
+    const gDriveStats: GoogleApiDataWithLocalData[] = await getGDriveContentsAsJson(gDriveLink, "", ignoreFolder, fileType, randomUUID(), folderInfix);
     console.log(`gDriveStats ${gDriveStats.length}`);
 
     let localStats: FileStats[] = [];
@@ -40,6 +41,14 @@ export const verifyGDriveLocalIntegirtyPerLink = async (gDriveLink: string,
         if (err.code === 'ENOENT') {
             console.log(`Directory/file does not exist: ${_folderWithRoot}`);
         }
+    }
+
+    if (String(folderInfix || '').trim()) {
+        localStats = localStats.filter(localItem => {
+            const relativeFolderPath = path.relative(_folderWithRoot, localItem.folder);
+            const folderPathForMatch = path.join(path.basename(_folderWithRoot), relativeFolderPath);
+            return folderPathContainsFolderInfix(folderPathForMatch, folderInfix);
+        });
     }
 
     console.log(`Found ${localStats.length} local files`);
@@ -61,11 +70,12 @@ export const verifyGDriveLocalIntegrity = async (_links: string[],
     foldersWithRoot2: string[],
     ignoreFolder: string = GDRIVE_DEFAULT_IGNORE_FOLDER,
     fileType: string,
+    folderInfix: string = "",
     sizeOnly: boolean = false
 ) => {
     const startTime = Date.now();
     const verificationPromises = _links.map(async (link, index) => {
-        return verifyGDriveLocalIntegirtyPerLink(link, foldersWithRoot2[index], ignoreFolder, fileType, sizeOnly);
+        return verifyGDriveLocalIntegirtyPerLink(link, foldersWithRoot2[index], ignoreFolder, fileType, folderInfix, sizeOnly);
     });
 
     const results = await Promise.all(verificationPromises);

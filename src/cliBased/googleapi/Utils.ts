@@ -14,7 +14,7 @@ export function isValidDriveId(folderIdOrUrl: string) {
 }
 
 
-export const constructGoogleApiQuery = (folderId: string, ignoreFolder: string, fileType: string) => {
+export const constructGoogleApiQuery = (folderId: string, ignoreFolder: string, fileType: string, includeFiles = true) => {
     const pdfOnly = fileType === PDF_TYPE;
     const zipOnly = fileType === ZIP_TYPE;
     const all = fileType.toLowerCase() === ALL_TYPE || (fileType !== PDF_TYPE && fileType !== ZIP_TYPE);
@@ -31,9 +31,12 @@ export const constructGoogleApiQuery = (folderId: string, ignoreFolder: string, 
 
     const pdfOnlyFrag = `(mimeType='${PDF_MIME_TYPE}' or mimeType='${FOLDER_MIME_TYPE}' or mimeType='${SHORTCUT_MIME_TYPE}')`
     const zipOnlyFrag = `((mimeType='${ZIP_MIME_TYPE}' or name contains '.zip' or name contains '.rar' or mimeType='${SHORTCUT_MIME_TYPE}') or mimeType='${FOLDER_MIME_TYPE}')`
-    const combinedCondition = (pdfOnly || zipOnly) ?
-        ` and ${pdfOnly ? pdfOnlyFrag : zipOnlyFrag}`
-        : ` and (mimeType!='' or  mimeType='${FOLDER_MIME_TYPE}')`;
+    const traversableOnlyFrag = `(mimeType='${FOLDER_MIME_TYPE}' or mimeType='${SHORTCUT_MIME_TYPE}')`
+    const combinedCondition = includeFiles === false ?
+        ` and ${traversableOnlyFrag}`
+        : (pdfOnly || zipOnly) ?
+            ` and ${pdfOnly ? pdfOnlyFrag : zipOnlyFrag}`
+            : ` and (mimeType!='' or  mimeType='${FOLDER_MIME_TYPE}')`;
 
     const _query = `'${folderId}' in parents and trashed = false ${combinedCondition} ${conditionForIgnoreFolder} `
     let idx = 0

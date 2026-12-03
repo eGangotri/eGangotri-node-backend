@@ -11,6 +11,7 @@ export const insertEntryForGDriveUploadHistory =
     fileDumpFolder: string,
     gDriveRootFolder: string,
     ignoreFolder: string,
+    folderInfix: string,
     msg: string,
     runId: string,
     commonRunId: string = "") => {
@@ -28,6 +29,7 @@ export const insertEntryForGDriveUploadHistory =
           msg,
           gDriveRootFolder,
           ignoreFolder,
+          folderInfix,
           files: [],
           runId,
           commonRunId

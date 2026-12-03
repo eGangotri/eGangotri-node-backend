@@ -46,6 +46,7 @@ export interface IGDriveDownload extends Document {
     gDriveRootFolder: string;
     downloadType: string;
     ignoreFolder: string;
+    folderInfix?: string;
     files: ICompositeDocument[];
     quickStatus: QuickStatus[];
     verify: boolean;
@@ -78,6 +79,7 @@ const GDriveDownloadHistorySchema: Schema = new Schema(
         status: { type: String, enum: Object.values(DownloadHistoryStatus), default: 'queued' },
         msg: { type: String, required: false },
         ignoreFolder: { type: String, required: false },
+        folderInfix: { type: String, required: false },
         downloadType: { type: String, required: true },
         files: { type: [CompositeDocumentSchema], required: true },
         quickStatus: { type: [QuickStatusSchema], required: false, default: [] },

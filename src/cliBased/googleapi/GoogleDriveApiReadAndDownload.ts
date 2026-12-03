@@ -11,7 +11,7 @@ import { addHeaderAndFooterToPDF } from '../../pdfHeaderFooter';
 import { isValidPath, getPathOrSrcRootForProfile } from "../../utils/FileUtils";
 import { extractGoogleDriveId } from '../../mirror/GoogleDriveUtilsCommonCode';
 import { PDF_TYPE, FOLDER_MIME_TYPE, SHORTCUT_MIME_TYPE } from './_utils/constants';
-import { resolveGoogleDriveShortcut } from './_utils/GoogleDriveUtil';
+import { folderPathContainsFolderInfix, getFolderPathRelativeToRootFolder, resolveGoogleDriveShortcut } from './_utils/GoogleDriveUtil';
 import { DownloadHistoryStatus } from '../../utils/constants';
 import { checkFolderExistsAsynchronous, createFolderIfNotExistsAsync } from '../../utils/FileUtils';
 import { getFolderNameFromGDrive } from './GoogleDriveApiReadAndExport';
@@ -26,6 +26,7 @@ async function dwnldAllFilesFromGDrive(driveLinkOrFolderID: string,
   folderName: string,
   fileDumpFolder: string,
   ignoreFolder = "",
+  folderInfix = "",
   fileType = PDF_TYPE,
   gDriveDownloadTaskId: string,
   runId = "") {
@@ -59,6 +60,27 @@ async function dwnldAllFilesFromGDrive(driveLinkOrFolderID: string,
     }
 
     if (file.data && file.data.mimeType !== FOLDER_MIME_TYPE) {
+      if (String(folderInfix || '').trim()) {
+        const parentId = file.data.parents?.[0] || '';
+        let parentPath = '';
+        if (parentId) {
+          try {
+            parentPath = await getFolderPathRelativeToRootFolder(parentId, drive);
+          } catch (err) {
+            console.log(`dwnldAllFilesFromGDrive: unable to resolve parent path for ${fileId}: ${err}`);
+          }
+        }
+        if (!folderPathContainsFolderInfix(parentPath, folderInfix)) {
+          const msg = `No files matched folderInfix (${folderInfix})`;
+          await updateEntryForGDriveUploadHistory(gDriveDownloadTaskId,
+            msg, DownloadHistoryStatus.Completed, {}, 0);
+          return {
+            totalPdfsToDownload: 0,
+            results: []
+          };
+        }
+      }
+
       // It's a single file, process it directly
       const fileData = {
         fileName: file.data.name || "",
@@ -106,7 +128,7 @@ async function dwnldAllFilesFromGDrive(driveLinkOrFolderID: string,
   const googleDriveData = await listFolderContentsAsArrayOfData(fileId,
     drive,
     folderName,
-    ignoreFolder, fileType, runId);
+    ignoreFolder, fileType, runId, false, folderInfix);
   console.log(`googleDriveData(${googleDriveData.length}): ${JSON.stringify(googleDriveData)}`);
   const dataLength = googleDriveData.length;
   const maxLimit = MAX_GOOGLE_DRIVE_ITEM_PROCESSABLE;
@@ -195,6 +217,7 @@ export const addHeaderFooterToPDFsInProfile = async (profile: string) => {
 export const downloadFromGoogleDriveToProfile = async (driveLinkOrFolderId: string,
   profileOrPath: string,
   ignoreFolder = "",
+  folderInfix = "",
   fileType = PDF_TYPE,
   runId = "",
   commonRunId = "",
@@ -209,10 +232,10 @@ export const downloadFromGoogleDriveToProfile = async (driveLinkOrFolderId: stri
       if (gDriveDownloadTaskId === "") {
         gDriveDownloadTaskId = await insertEntryForGDriveUploadHistory(driveLinkOrFolderId, profileOrPath,
           fileType, fileDumpFolder,
-          gDriveRootFolder, ignoreFolder, `Initiated Downloading ${driveLinkOrFolderId} /${gDriveRootFolder}`, runId, commonRunId);
+          gDriveRootFolder, ignoreFolder, folderInfix, `Initiated Downloading ${driveLinkOrFolderId} /${gDriveRootFolder}`, runId, commonRunId);
       }
       const _results = await dwnldAllFilesFromGDrive(driveLinkOrFolderId, "",
-        fileDumpFolder, ignoreFolder, fileType, gDriveDownloadTaskId, runId);
+        fileDumpFolder, ignoreFolder, folderInfix, fileType, gDriveDownloadTaskId, runId);
 
       console.log(`Success count: ${DOWNLOAD_COMPLETED_COUNT(runId)}`);
       console.log(`Error count: ${DOWNLOAD_DOWNLOAD_IN_ERROR_COUNT(runId)}`);

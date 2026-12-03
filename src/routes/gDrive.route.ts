@@ -34,12 +34,14 @@ gDriveRoute.post('/downloadFromGoogleDrive', async (req: any, resp: any) => {
         const googleDriveLink = req?.body?.googleDriveLink;
         const profile = req?.body?.profile;
         const ignoreFolder = req?.body?.ignoreFolder || GDRIVE_DEFAULT_IGNORE_FOLDER;
+        const folderInfix = String(req?.body?.folderInfix || "");
+
         const fileType = req?.body?.fileType || PDF_TYPE;
 
         console.log(`:downloadFromGoogleDrive:
         googleDriveLink:
          ${googleDriveLink?.split(",").map((link: string) => link + "\n ")} 
-        profile ${profile} fileType ${fileType} ignoreFolder ${ignoreFolder}`)
+        profile ${profile} fileType ${fileType} ignoreFolder ${ignoreFolder} folderInfix ${folderInfix}`)
         if (!googleDriveLink || !profile) {
             return resp.status(400).send({
                 response: {
@@ -68,7 +70,7 @@ gDriveRoute.post('/downloadFromGoogleDrive', async (req: any, resp: any) => {
         let totalFileCount = 0;
         for (const link of links) {
             const fileId = extractGoogleDriveId(link);
-            const googleDriveData = await listFolderContentsAsArrayOfData(fileId, drive, "", ignoreFolder, fileType, randomUUID());
+            const googleDriveData = await listFolderContentsAsArrayOfData(fileId, drive, "", ignoreFolder, fileType, randomUUID(), false, folderInfix);
             if (googleDriveData.length > MAX_GOOGLE_DRIVE_ITEM_PROCESSABLE) {
                 console.log(`:downloadFromGoogleDrive:googleDriveData.length > MAX_GOOGLE_DRIVE_ITEM_PROCESSABLE: ${googleDriveData.length} > ${MAX_GOOGLE_DRIVE_ITEM_PROCESSABLE}`)
                 return resp.status(400).send({
@@ -107,7 +109,7 @@ gDriveRoute.post('/downloadFromGoogleDrive', async (req: any, resp: any) => {
             const runId = randomUUID();
             console.log(`:downloadFromGoogleDrive:loop ${index + 1} ${link} 
                 ${profilesAsFolders} ${ignoreFolder} ${fileType} ${runId} ${commonRunId}`);
-            return downloadFromGoogleDriveToProfile(link, profilesAsFolders[index], ignoreFolder, fileType, runId, commonRunId);
+            return downloadFromGoogleDriveToProfile(link, profilesAsFolders[index], ignoreFolder, folderInfix, fileType, runId, commonRunId);
         });
 
         // Wait for all downloads to complete
@@ -124,7 +126,7 @@ gDriveRoute.post('/downloadFromGoogleDrive', async (req: any, resp: any) => {
         });
 
         console.log(`downloadFromGoogleDrive:foldersWithRoot: ${foldersWithRoot}  ${rootFolders}`);
-        const testResult = await verifyGDriveLocalIntegrity(links, foldersWithRoot, ignoreFolder, fileType);
+        const testResult = await verifyGDriveLocalIntegrity(links, foldersWithRoot, ignoreFolder, fileType, folderInfix);
 
         for (let i = 0; i < results.length; i++) {
             const gDriveDownloadTaskId = results[i].gDriveDownloadTaskId;
@@ -366,12 +368,14 @@ gDriveRoute.post('/verifyLocalDownloadSameAsGDrive', async (req: any, resp: any)
         const profile = req?.body?.profile;
         const downloadType = req?.body?.downloadType;
         const ignoreFolder = req?.body?.ignoreFolder;
+        const folderInfix = req?.body?.folderInfix;
         const result = await verifyLocalDownloadSameAsGDriveService({
             id,
             googleDriveLink,
             profile,
             downloadType,
             ignoreFolder,
+            folderInfix,
             verifyBySizeOnly,
         });
 

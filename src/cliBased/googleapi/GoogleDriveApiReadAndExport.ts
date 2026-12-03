@@ -22,12 +22,13 @@ export async function getGDriveContentsAsJson(driveLinkOrFolderID: string,
   umbrellaFolder: string = "",
   ignoreFolder = "",
   fileType = PDF_TYPE,
-  runId = "") {
+  runId = "",
+  folderInfix = "") {
 
   const folderId = extractGoogleDriveId(driveLinkOrFolderID)
   console.log(`folderId: ${folderId}`)
   const _data = await listFolderContentsAsArrayOfData(folderId, drive, umbrellaFolder,
-    ignoreFolder, fileType, runId);
+    ignoreFolder, fileType, runId, false, folderInfix);
   return _data;
 }
 

@@ -6,7 +6,7 @@ import { PDFDocument } from 'pdf-lib';
 import { sizeInfo } from '../../../mirror/FrontEndBackendCommonCode';
 import { FOLDER_MIME_TYPE, PDF_MIME_TYPE, PDF_TYPE, SHORTCUT_MIME_TYPE, ZIP_MIME_TYPE, ZIP_TYPE } from '../_utils/constants';
 import { GoogleApiData } from '../types';
-import { createFileNameWithPathForExport, getFolderPathRelativeToRootFolder, resolveGoogleDriveShortcut } from '../_utils/GoogleDriveUtil';
+import { createFileNameWithPathForExport, folderPathContainsFolderInfix, getFolderPathRelativeToRootFolder, resolveGoogleDriveShortcut } from '../_utils/GoogleDriveUtil';
 import * as _ from 'lodash';
 import { ellipsis } from '../../../mirror/utils';
 import * as FileUtils from '../../../utils/FileUtils';
@@ -21,10 +21,11 @@ export async function listFolderContentsAsArrayOfData(itemId: string,
     ignoreFolder = "",
     fileType = PDF_TYPE,
     rowCounterController = "",
-    includePdfPageCount = false) {
+    includePdfPageCount = false,
+    folderInfix = "") {
 
     console.log(`listFolderContentsAsArrayOfData: umbrellaFolder: ${umbrellaFolder} ignoreFolder ${ignoreFolder}
-        fileType: ${fileType} rowCounterController ${rowCounterController} includePdfPageCount ${includePdfPageCount}`)
+        fileType: ${fileType} rowCounterController ${rowCounterController} includePdfPageCount ${includePdfPageCount} folderInfix ${folderInfix}`)
     // First check if the itemId is a folder or a file
     if (!itemId) {
         console.log('listFolderContentsAsArrayOfData: itemId is empty. Returning empty array.');
@@ -63,7 +64,7 @@ export async function listFolderContentsAsArrayOfData(itemId: string,
 
         await listFolderContents(effectiveItemId, drive, umbrellaFolder,
             googleDriveFileData, idFolderNameMap, rootFolderName,
-            ignoreFolder, fileType, rowCounterController);
+            ignoreFolder, fileType, rowCounterController, folderInfix);
     } else {
         // Handle single file case
         const file = await drive.files.get({
@@ -73,7 +74,16 @@ export async function listFolderContentsAsArrayOfData(itemId: string,
         });
 
         if (file.data) {
-            addFileMetadataToArray(file.data, file.data.parents?.[0] || '', googleDriveFileData, idFolderNameMap, rowCounterController);
+            let folderPathForFilter: string | undefined;
+            const parentId = file.data.parents?.[0] || '';
+            if (String(folderInfix || '').trim() && parentId) {
+                try {
+                    folderPathForFilter = await getFolderPathRelativeToRootFolder(parentId, drive);
+                } catch (err) {
+                    console.log(`listFolderContentsAsArrayOfData: unable to resolve parent path for ${file.data.id}: ${err}`);
+                }
+            }
+            addFileMetadataToArray(file.data, parentId, googleDriveFileData, idFolderNameMap, rowCounterController, folderInfix, folderPathForFilter);
         }
     }
 
@@ -186,7 +196,8 @@ export async function listFolderContents(folderId: string,
     rootFolderName: string,
     ignoreFolder = "",
     fileType = PDF_TYPE,
-    rowCounterController = "") {
+    rowCounterController = "",
+    folderInfix = "") {
 
     if (!idFolderNameMap.has(folderId)) {
         const folderPath = await getFolderPathRelativeToRootFolder(folderId, drive)
@@ -211,7 +222,10 @@ export async function listFolderContents(folderId: string,
         let files: drive_v3.Schema$File[] = [];
         let pageToken: string | undefined = undefined;
 
-        const _query = constructGoogleApiQuery(folderId, ignoreFolder, fileType);
+        const currentFolderPath = idFolderNameMap.get(folderId) || '';
+        const includeFiles = !String(folderInfix || '').trim() ||
+            folderPathContainsFolderInfix(currentFolderPath, folderInfix);
+        const _query = constructGoogleApiQuery(folderId, ignoreFolder, fileType, includeFiles);
         let idx = 0
         console.log(`_query(${++idx}) ${_query}`)
         do {
@@ -238,10 +252,10 @@ export async function listFolderContents(folderId: string,
                     if (file.mimeType === SHORTCUT_MIME_TYPE) {
                         await processShortcutItem(file, folderId, drive, umbrellaFolder,
                             googleDriveFileData, idFolderNameMap, rootFolderName,
-                            ignoreFolder, fileType, rowCounterController);
+                            ignoreFolder, fileType, rowCounterController, folderInfix);
                         continue;
                     }
-                    addFileMetadataToArray(file, folderId, googleDriveFileData, idFolderNameMap, rowCounterController);
+                    addFileMetadataToArray(file, folderId, googleDriveFileData, idFolderNameMap, rowCounterController, folderInfix);
                     if (file.mimeType === FOLDER_MIME_TYPE) {
                         await listFolderContents(file?.id || '', drive,
                             umbrellaFolder,
@@ -250,7 +264,8 @@ export async function listFolderContents(folderId: string,
                             rootFolderName,
                             ignoreFolder,
                             fileType,
-                            rowCounterController); // Recursively call the function for subfolders
+                            rowCounterController,
+                            folderInfix); // Recursively call the function for subfolders
                     }
                 }
                 catch (err) {
@@ -288,7 +303,8 @@ const processShortcutItem = async (
     rootFolderName: string,
     ignoreFolder: string,
     fileType: string,
-    rowCounterController: string
+    rowCounterController: string,
+    folderInfix = ""
 ) => {
     const target = await resolveGoogleDriveShortcut(shortcut, drive);
     if (!target?.id) {
@@ -306,7 +322,7 @@ const processShortcutItem = async (
         }
         await listFolderContents(target.id, drive, umbrellaFolder,
             googleDriveFileData, idFolderNameMap, rootFolderName,
-            ignoreFolder, fileType, rowCounterController);
+            ignoreFolder, fileType, rowCounterController, folderInfix);
         return;
     }
 
@@ -315,14 +331,16 @@ const processShortcutItem = async (
         return;
     }
 
-    addFileMetadataToArray(target, parentFolderId, googleDriveFileData, idFolderNameMap, rowCounterController);
+    addFileMetadataToArray(target, parentFolderId, googleDriveFileData, idFolderNameMap, rowCounterController, folderInfix);
 };
 
 export const addFileMetadataToArray = (file: drive_v3.Schema$File,
     folderId: string,
     googleDriveFileData: GoogleApiData[],
     idFolderNameMap: Map<string, string>,
-    rowCounterController = "") => {
+    rowCounterController = "",
+    folderInfix = "",
+    folderPathForFilter?: string) => {
 
     const fileName = file.name || "";
     const filemimeType = file.mimeType || "";
@@ -332,8 +350,9 @@ export const addFileMetadataToArray = (file: drive_v3.Schema$File,
     const thumbnailLink = file.thumbnailLink || "/"
     const createdTime = file.createdTime || "/"
     const _parents = idFolderNameMap.get(folderId) || "/"
+    const folderPath = folderPathForFilter ?? _parents;
 
-    if (filemimeType !== FOLDER_MIME_TYPE) {
+    if (filemimeType !== FOLDER_MIME_TYPE && folderPathContainsFolderInfix(folderPath, folderInfix)) {
         googleDriveFileData.push({
             index: FileConstUtils.incrementColumnCounter(rowCounterController),
             fileName: fileName,

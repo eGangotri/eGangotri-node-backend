@@ -6,6 +6,15 @@ import { createFolderIfNotExistsAsync } from '../../../utils/FileUtils';
 import { FOLDER_MIME_TYPE, SHORTCUT_MIME_TYPE } from './constants';
 import { extractGoogleDriveId } from '../../../mirror/GoogleDriveUtilsCommonCode';
 
+export const folderPathContainsFolderInfix = (folderPath = "", folderInfix = ""): boolean => {
+    const normalizedInfix = String(folderInfix || '').trim().toLowerCase();
+    if (!normalizedInfix) return true;
+
+    return String(folderPath || '')
+        .split(/[\\/]+/)
+        .some(folderName => folderName.toLowerCase().includes(normalizedInfix));
+};
+
 export async function createFileNameWithPathForExport(folderId: string,
     _umbrellaFolder: string,
     exportDestFolder: string,

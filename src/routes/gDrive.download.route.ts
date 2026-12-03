@@ -7,7 +7,7 @@ export const gDriveDownloadRoute = express.Router();
 
 gDriveDownloadRoute.post("/createGDriveDownload", async (req: Request, res: Response) => {
     try {
-        const { googleDriveLink, profileNameOrAbsPath, downloadType, files, fileDumpFolder, gDriveRootFolder, msg, runId, commonRunId } = req.body;
+        const { googleDriveLink, profileNameOrAbsPath, downloadType, files, fileDumpFolder, gDriveRootFolder, msg, runId, commonRunId, ignoreFolder, folderInfix } = req.body;
         const newGDriveDownload = new GDriveDownload({
             googleDriveLink,
             profileNameOrAbsPath,
@@ -18,6 +18,8 @@ gDriveDownloadRoute.post("/createGDriveDownload", async (req: Request, res: Resp
             msg,
             runId,
             commonRunId,
+            ignoreFolder,
+            folderInfix,
             totalCount: 0
         });
         await newGDriveDownload.save();

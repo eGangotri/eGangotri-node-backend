@@ -37,6 +37,7 @@ export async function redownloadFromGDriveService(params: {
     const folderOrProfile = _gDriveDownload?.fileDumpFolder;
     const fileType = _gDriveDownload?.downloadType;
     const ignoreFolder = _gDriveDownload?.ignoreFolder || GDRIVE_DEFAULT_IGNORE_FOLDER;
+    const folderInfix = _gDriveDownload?.folderInfix || '';
 
     if (!_gDriveDownload) {
         throw new RedownloadHttpError(404, {
@@ -72,6 +73,7 @@ export async function redownloadFromGDriveService(params: {
         foldersWithRoot2,
         ignoreFolder,
         fileType,
+        folderInfix,
     );
     const resultResponse = _results.response;
     const comparisonResult: ComparisonResult[] = resultResponse.comparisonResult;
@@ -95,6 +97,7 @@ export async function redownloadFromGDriveService(params: {
                     gDriveData.googleDriveLink,
                     _folder,
                     ignoreFolder,
+                    '',
                     fileType,
                     _gDriveDownload.runId || '',
                     _gDriveDownload.commonRunId || '',
@@ -137,6 +140,7 @@ export async function verifyLocalDownloadSameAsGDriveService(params: {
     profile?: string;
     downloadType?: string;
     ignoreFolder?: string;
+    folderInfix?: string;
     verifyBySizeOnly?: boolean;
 }): Promise<{ statusCode: number; body: any }> {
     const {
@@ -145,15 +149,17 @@ export async function verifyLocalDownloadSameAsGDriveService(params: {
         profile,
         downloadType,
         ignoreFolder: inputIgnoreFolder,
+        folderInfix: inputFolderInfix,
         verifyBySizeOnly = false,
     } = params;
 
-    const { googleDriveLink, folderOrProfile, fileType, ignoreFolder } = await resolveDownloadParams(
+    const { googleDriveLink, folderOrProfile, fileType, ignoreFolder, folderInfix } = await resolveDownloadParams(
         id,
         inputGoogleDriveLink,
         profile,
         downloadType,
-        inputIgnoreFolder
+        inputIgnoreFolder,
+        inputFolderInfix
     );
 
     if (!googleDriveLink || !folderOrProfile) {
@@ -184,7 +190,7 @@ export async function verifyLocalDownloadSameAsGDriveService(params: {
             linksGen._links.map(async (link) => (await getFolderNameFromGDrive(link)) || ''),
         );
         const foldersWithRoot = linksGen._links.map((link, index) => {
-            const fileDumpFolder = getPathOrSrcRootForProfile(profile);
+            const fileDumpFolder = getPathOrSrcRootForProfile(folderOrProfile || '');
             return path.join(fileDumpFolder, rootFolders[index]);
         });
 
@@ -193,6 +199,7 @@ export async function verifyLocalDownloadSameAsGDriveService(params: {
             foldersWithRoot,
             ignoreFolder,
             fileType,
+            folderInfix,
             verifyBySizeOnly,
         );
         const endTime = Date.now();
@@ -258,6 +265,7 @@ export async function verifyLocalDownloadSameAsGDriveService(params: {
         folderOrProfile,
         ignoreFolder,
         fileType,
+        folderInfix,
         verifyBySizeOnly,
     );
     const endTime = Date.now();
@@ -428,12 +436,14 @@ async function resolveDownloadParams(
     inputGoogleDriveLink: string | undefined,
     profile: string | undefined,
     downloadType: string | undefined,
-    inputIgnoreFolder: string | undefined
+    inputIgnoreFolder: string | undefined,
+    inputFolderInfix: string | undefined
 ) {
     let googleDriveLink: string | undefined;
     let folderOrProfile: string | undefined;
     let fileType: string = downloadType || PDF_TYPE;
     let ignoreFolder = inputIgnoreFolder || GDRIVE_DEFAULT_IGNORE_FOLDER;
+    let folderInfix = String(inputFolderInfix || '');
 
     if (id && id !== '') {
         console.log(`verifyLocalDownloadSameAsGDrive:id ${id}`);
@@ -451,6 +461,7 @@ async function resolveDownloadParams(
         folderOrProfile = gDriveDownload.fileDumpFolder;
         fileType = gDriveDownload.downloadType || fileType;
         ignoreFolder = gDriveDownload.ignoreFolder || ignoreFolder;
+        folderInfix = gDriveDownload.folderInfix || folderInfix;
     } else {
         googleDriveLink = inputGoogleDriveLink;
         const _profile = profile || '';
@@ -459,5 +470,5 @@ async function resolveDownloadParams(
         folderOrProfile = getPathOrSrcRootForProfile(_profile);
     }
 
-    return { googleDriveLink, folderOrProfile, fileType, ignoreFolder };
+    return { googleDriveLink, folderOrProfile, fileType, ignoreFolder, folderInfix };
 }
