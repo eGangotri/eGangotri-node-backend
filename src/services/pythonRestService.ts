@@ -8,6 +8,7 @@ import PdfPageExtractionPerItemHistory from "../models/PdfPageExtractionPerItemH
 import PdfPageExtractionHistory from "../models/PdfPageExtractionHistory";
 import AcrobatHeaderFooterRemovalHistory from "../models/AcrobatHeaderFooterRemovalHistory";
 import AcrobatHeaderFooterRemovalPerItemHistory from "../models/AcrobatHeaderFooterRemovalPerItemHistory";
+import { PYTHON_CALL_TIMEOUT_MS } from "../utils/constants";
 
 // Default data payload for extraction/copy operations used across the codebase
 export interface ExtractionOperationData {
@@ -506,7 +507,7 @@ export interface PythonPostOptions {
 export const executePythonPostCall = async <TData = ExtractionOperationData>(
     body: any,
     resource: string,
-    opts: PythonPostOptions = { timeoutMs: 4 * 60 * 60 * 1000, skipPreflight: true }
+    opts: PythonPostOptions = { timeoutMs: PYTHON_CALL_TIMEOUT_MS, skipPreflight: true }
 ): Promise<PythonPostCallResult<TData>> => {
     try {
         if (!opts?.skipPreflight) {
@@ -528,7 +529,7 @@ export const executePythonPostCall = async <TData = ExtractionOperationData>(
 
 export const pythonPostCallInternal = async <TData = ExtractionOperationData>(body: any, resource: string, opts?: PythonPostOptions): Promise<PythonPostCallResult<TData>> => {
     console.log(`python call ${resource} ${JSON.stringify(body, null, 2)}`)
-    const timeout = opts?.timeoutMs || 4 * 60 * 60 * 1000;
+    const timeout = opts?.timeoutMs || PYTHON_CALL_TIMEOUT_MS;
 
     try {
         const response = await axios.post(`${PYTHON_SERVER_URL}/${resource}`, body, {

@@ -37,6 +37,7 @@ import { folderUtilsRoute } from "./routes/folderUtils.route";
 import { pdfRoute } from "./routes/pdf.route";
 import { chromeRoute } from "./routes/chrome.route";
 import { restartRoute } from "./routes/restart.route";
+import { SERVER_TIMEOUT } from "./utils/constants";
 
 const egangotri = express();
 const hostname = process.env.NODE_BACKEND_SERVER
@@ -109,7 +110,7 @@ async function start() {
     const server = egangotri.listen(port, '0.0.0.0', async () => {
       console.log(`Server - deployed ${deployDate} - running at ${hostname}:${port}/`, new Date());
     });
-    server.timeout = 4 * 60 * 60 * 1000; // 4 hours
+    server.timeout = SERVER_TIMEOUT 
   } catch (err) {
     console.error('Failed to start server due to DB connection error:', err);
     process.exit(1);

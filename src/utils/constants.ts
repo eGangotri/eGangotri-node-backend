@@ -1,5 +1,7 @@
 export const MAX_ITEMS_LISTABLE=1000; // 250 is a stable value. to high a valuve can cause  MongoDB query timeouts
 export const DEFAULT_DAYS_BEFORE_CURRENT_FOR_SEARCH=1
+export const SERVER_TIMEOUT = 24 * 60 * 60 * 1000; // 24 hours
+export const PYTHON_CALL_TIMEOUT_MS = Number(process.env.PYTHON_CALL_TIMEOUT_MS || SERVER_TIMEOUT);
 
 export const FOLDER = "FOLDER"
 
